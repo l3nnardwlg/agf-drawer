@@ -165,7 +165,7 @@ export const StorageView: React.FC<StorageViewProps> = ({
               >
                 <div>
                   <h3 className={`text-sm font-semibold ${isLightMode ? 'text-neutral-950' : 'text-white'}`}>
-                    {activeCabinet?.name}
+                    {activeCabinet?.name ?? 'Keine Lagerorte vorhanden'}
                   </h3>
                   <p className={`text-xs ${isLightMode ? 'text-neutral-500' : 'text-neutral-400'}`}>
                     {activeCabinet?.description || 'Hauptschrank'}
@@ -178,11 +178,9 @@ export const StorageView: React.FC<StorageViewProps> = ({
 
               {/* Rendered Cabinet Drawers / Shelves */}
               <div className="space-y-3">
-                {(cabinetDrawers.length > 0 ? cabinetDrawers : [activeCabinet]).map((drawer, idx) => {
+                {(cabinetDrawers.length > 0 ? cabinetDrawers : activeCabinet ? [activeCabinet] : []).map((drawer) => {
                   const isSelected = selectedDrawerId === drawer.id;
-                  const estimatedCapacity = 30;
-                  const currentCount = drawer.unitCount || 8 + idx * 4;
-                  const percentage = Math.min(100, Math.round((currentCount / estimatedCapacity) * 100));
+                  const currentCount = drawer.unitCount;
 
                   return (
                     <div
@@ -244,22 +242,7 @@ export const StorageView: React.FC<StorageViewProps> = ({
                         {/* Capacity gauge */}
                         <div className="text-right">
                           <div className={`text-xs font-mono font-bold ${isLightMode ? 'text-neutral-950' : 'text-white'}`}>
-                            {currentCount}{' '}
-                            <span className={`text-[10px] font-normal ${isLightMode ? 'text-neutral-500' : 'text-neutral-400'}`}>
-                              / {estimatedCapacity} Kabel
-                            </span>
-                          </div>
-                          <div
-                            className={`w-24 h-1.5 rounded-full mt-1.5 overflow-hidden ${
-                              isLightMode ? 'bg-neutral-200' : 'bg-neutral-800'
-                            }`}
-                          >
-                            <div
-                              className={`h-full rounded-full transition-all duration-300 ${
-                                percentage > 85 ? 'bg-amber-400' : 'bg-[#0057FF]'
-                              }`}
-                              style={{ width: `${percentage}%` }}
-                            />
+                            {currentCount ?? '—'} Einheiten
                           </div>
                         </div>
                       </div>
