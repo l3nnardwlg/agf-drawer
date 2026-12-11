@@ -45,12 +45,27 @@ export const StorageView: React.FC<StorageViewProps> = ({
     (loc) => loc.parentId === activeCabinet?.id || (activeCabinet?.children && activeCabinet.children.some(c => c.id === loc.id))
   );
 
-  const displayedCables = cables.filter((c) => {
-    if (selectedDrawerId) {
-      const drawer = storageLocations.find((l) => l.id === selectedDrawerId);
-      return drawer && c.storageLocationName?.includes(drawer.name);
+  // Match physical units by location ID, including nested compartments.
+  const selectedLocationId = selectedDrawerId ?? activeCabinet?.id;
+  const includedIds = new Set<string>();
+  if (selectedLocationId) {
+    const pending = [selectedLocationId];
+    while (pending.length > 0) {
+      const id = pending.pop()!;
+      if (includedIds.has(id)) continue;
+      includedIds.add(id);
+      for (const location of storageLocations) {
+        if (location.parentId === id) pending.push(location.id);
+      }
     }
-    return activeCabinet && c.storageLocationName?.includes(activeCabinet.name);
+  }
+
+  const displayedCables = cables.flatMap((cable) => {
+    const stored = (cable.units ?? []).filter(
+      (unit) => unit.status === 'stored' &&
+        !!unit.storageLocationId && includedIds.has(unit.storageLocationId)
+    ).length;
+    return stored > 0 ? [{ cable, stored }] : [];
   });
 
   const toggleNode = (id: string) => {
@@ -284,7 +299,7 @@ export const StorageView: React.FC<StorageViewProps> = ({
                       Keine Kabel in diesem Lagerort zugewiesen.
                     </div>
                   ) : (
-                    displayedCables.map((cable) => (
+                    displayedCables.map(({ cable, stored }) => (
                       <div
                         key={cable.id}
                         onClick={() => onSelectCable(cable)}
@@ -308,7 +323,7 @@ export const StorageView: React.FC<StorageViewProps> = ({
                         >
                           <span>{cable.connector_a} ↔ {cable.connector_b}</span>
                           <span className={`font-mono font-semibold ${isLightMode ? 'text-neutral-800' : 'text-neutral-300'}`}>
-                            {cable.stored} verfügbar
+                            {stored} verfügbar
                           </span>
                         </div>
                       </div>
