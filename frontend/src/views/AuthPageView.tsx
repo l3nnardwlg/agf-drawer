@@ -52,6 +52,7 @@ export const AuthPageView: React.FC<AuthPageViewProps> = ({
         const res = await fetch('/api/v1/auth/login', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
           body: JSON.stringify({
             login: cleanEmail,
             password: cleanPassword,
@@ -99,6 +100,7 @@ export const AuthPageView: React.FC<AuthPageViewProps> = ({
         const res = await fetch('/api/v1/auth/register', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
           body: JSON.stringify({
             email: cleanEmail,
             password: cleanPassword,

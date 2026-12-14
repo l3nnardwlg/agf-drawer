@@ -159,7 +159,7 @@ export const CableDetailView: React.FC<CableDetailViewProps> = ({
             <span className="w-2 h-2 rounded-full bg-[#0057FF] shadow-[0_0_8px_rgba(0,87,255,0.6)]" />
           </div>
           <div className={`mt-2 text-2xl font-bold font-mono ${isLightMode ? 'text-neutral-950' : 'text-white'}`}>
-            {cable.inUse}
+            {cable.in_use}
           </div>
           <div className={`text-[11px] ${isLightMode ? 'text-neutral-500' : 'text-neutral-400'}`}>
             Aktiv im Einsatz

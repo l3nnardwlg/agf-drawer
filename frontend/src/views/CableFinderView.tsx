@@ -428,7 +428,7 @@ export const CableFinderView: React.FC<CableFinderViewProps> = ({
               >
                 <div className="flex items-center gap-3">
                   <StatusDot status="stored" count={cable.stored} label="Lager" />
-                  <StatusDot status="in_use" count={cable.inUse} label="In Nutzung" />
+                  <StatusDot status="in_use" count={cable.in_use} label="In Nutzung" />
                   {cable.missing > 0 && (
                     <StatusDot status="missing" count={cable.missing} label="Vermisst" />
                   )}
@@ -529,7 +529,7 @@ export const CableFinderView: React.FC<CableFinderViewProps> = ({
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-2">
                         <StatusDot status="stored" count={cable.stored} label="Lager" />
-                        <StatusDot status="in_use" count={cable.inUse} label="In Nutzung" />
+                        <StatusDot status="in_use" count={cable.in_use} label="In Nutzung" />
                       </div>
                     </td>
                     <td className="py-3.5 px-4 text-right">

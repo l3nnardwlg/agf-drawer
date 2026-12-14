@@ -19,32 +19,44 @@ import { UserSession } from '../types';
 
 interface SettingsViewProps {
   currentUser?: UserSession | null;
+  workspaceSlug?: string | null;
   isLightMode?: boolean;
   onToggleLightMode?: (mode: 'dark' | 'light') => void;
   onLogout?: () => void;
+  onSaveProfile?: (displayName: string) => Promise<void>;
+  onSaveWorkspace?: (workspaceName: string) => Promise<void>;
 }
 
 export const SettingsView: React.FC<SettingsViewProps> = ({
   currentUser,
+  workspaceSlug: initialWorkspaceSlug,
   isLightMode = false,
   onToggleLightMode,
   onLogout,
+  onSaveProfile,
+  onSaveWorkspace,
 }) => {
   const [activeTab, setActiveTab] = useState<string>('profile');
   const [isSaved, setIsSaved] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
   // Form states populated from currentUser
-  const [displayName, setDisplayName] = useState(currentUser?.displayName || 'Lennard');
-  const [email, setEmail] = useState(currentUser?.email || 'lennard@agf-studios.de');
-  const [workspaceName, setWorkspaceName] = useState(currentUser?.workspaceName || 'AGF Studios');
-  const [workspaceSlug, setWorkspaceSlug] = useState('agf-studios');
+  const [displayName, setDisplayName] = useState(currentUser?.displayName || '');
+  const [email, setEmail] = useState(currentUser?.email || '');
+  const [workspaceName, setWorkspaceName] = useState(currentUser?.workspaceName || '');
+  const [workspaceSlug, setWorkspaceSlug] = useState(initialWorkspaceSlug || '');
   const [labelSize, setLabelSize] = useState('54x25');
 
   useEffect(() => {
-    if (currentUser?.displayName) setDisplayName(currentUser.displayName);
-    if (currentUser?.email) setEmail(currentUser.email);
-    if (currentUser?.workspaceName) setWorkspaceName(currentUser.workspaceName);
+    setDisplayName(currentUser?.displayName || '');
+    setEmail(currentUser?.email || '');
+    setWorkspaceName(currentUser?.workspaceName || '');
   }, [currentUser]);
+
+  useEffect(() => {
+    setWorkspaceSlug(initialWorkspaceSlug || '');
+  }, [initialWorkspaceSlug]);
 
   const initials = displayName
     ? displayName
@@ -64,9 +76,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
     { id: 'api', label: 'API & Integrationen', icon: <Key className="w-4 h-4" /> },
   ];
 
-  const handleSave = () => {
-    setIsSaved(true);
-    setTimeout(() => setIsSaved(false), 2500);
+  const handleSave = async () => {
+    setSaveError(null);
+    setIsSaving(true);
+    try {
+      if (activeTab === 'profile' && onSaveProfile && displayName.trim()) {
+        await onSaveProfile(displayName.trim());
+      } else if (activeTab === 'workspace' && onSaveWorkspace && workspaceName.trim()) {
+        await onSaveWorkspace(workspaceName.trim());
+      }
+      setIsSaved(true);
+      setTimeout(() => setIsSaved(false), 2500);
+    } catch (err: any) {
+      setSaveError(err?.message || 'Änderungen konnten nicht gespeichert werden.');
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -252,33 +277,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
                         </div>
                       </div>
                     </div>
-                    <span className="px-2 py-0.5 rounded bg-blue-500/10 text-[#0057FF] border border-blue-500/20 font-mono text-[10px]">
-                      Owner
-                    </span>
-                  </div>
-                  <div className="py-2.5 flex items-center justify-between">
-                    <div className="flex items-center gap-2.5">
-                      <div className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs ${
-                        isLightMode ? 'bg-neutral-100 text-neutral-800' : 'bg-neutral-800 text-white'
-                      }`}>
-                        LW
-                      </div>
-                      <div>
-                        <div className={`font-medium ${isLightMode ? 'text-neutral-900' : 'text-white'}`}>
-                          Lennard
-                        </div>
-                        <div className={`text-[11px] ${isLightMode ? 'text-neutral-500' : 'text-neutral-400'}`}>
-                          lennard@agf-studios.de
-                        </div>
-                      </div>
+                      <span className="px-2 py-0.5 rounded bg-blue-500/10 text-[#0057FF] border border-blue-500/20 font-mono text-[10px]">
+                        {currentUser?.role || 'OWNER'}
+                      </span>
                     </div>
-                    <span className={`px-2 py-0.5 rounded font-mono text-[10px] border ${
-                      isLightMode ? 'bg-neutral-100 text-neutral-700 border-neutral-200' : 'bg-neutral-900 text-neutral-300 border-neutral-800'
-                    }`}>
-                      Admin
-                    </span>
                   </div>
-                </div>
               </div>
             </div>
           )}
@@ -433,16 +436,17 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           ? 'bg-white/90 border-neutral-200 shadow-lg text-neutral-700'
           : 'bg-neutral-950/90 border-neutral-800 text-white'
       }`}>
-        <span className={`text-xs ${isLightMode ? 'text-neutral-500' : 'text-neutral-400'}`}>
-          Ungespeicherte Änderungen werden automatisch validiert.
+        <span className={`text-xs ${saveError ? 'text-red-400' : isLightMode ? 'text-neutral-500' : 'text-neutral-400'}`}>
+          {saveError || 'Änderungen werden direkt im Backend gespeichert.'}
         </span>
         <div className="flex items-center gap-3">
           <button
             onClick={handleSave}
-            className="px-5 py-2 bg-[#0057FF] hover:bg-blue-600 active:scale-98 text-xs font-semibold text-white rounded-xl shadow-lg shadow-blue-500/20 flex items-center gap-1.5 transition-all"
+            disabled={isSaving}
+            className="px-5 py-2 bg-[#0057FF] hover:bg-blue-600 disabled:opacity-50 active:scale-98 text-xs font-semibold text-white rounded-xl shadow-lg shadow-blue-500/20 flex items-center gap-1.5 transition-all"
           >
             {isSaved ? <Check className="w-4 h-4 text-emerald-300" /> : <Save className="w-4 h-4" />}
-            <span>{isSaved ? 'Gespeichert!' : 'Änderungen speichern'}</span>
+            <span>{isSaving ? 'Speichert...' : isSaved ? 'Gespeichert!' : 'Änderungen speichern'}</span>
           </button>
         </div>
       </div>

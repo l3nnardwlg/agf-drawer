@@ -37,7 +37,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
   // Calculate totals
   const totalCables = cables.reduce((acc, c) => acc + c.total, 0);
   const totalStored = cables.reduce((acc, c) => acc + c.stored, 0);
-  const totalInUse = cables.reduce((acc, c) => acc + c.inUse, 0);
+  const totalInUse = cables.reduce((acc, c) => acc + c.in_use, 0);
   const totalLoaned = cables.reduce((acc, c) => acc + c.loaned, 0);
   const totalMissing = cables.reduce((acc, c) => acc + c.missing, 0);
 
@@ -349,7 +349,7 @@ export const OverviewView: React.FC<OverviewViewProps> = ({
                   }`}
                 >
                   <StatusDot status="stored" count={cable.stored} label="Lager" />
-                  <StatusDot status="in_use" count={cable.inUse} label="In Nutzung" />
+                  <StatusDot status="in_use" count={cable.in_use} label="In Nutzung" />
                   <span className={`font-mono ${isLightMode ? 'text-neutral-500' : 'text-neutral-400'}`}>
                     {cable.total} gesamt
                   </span>

@@ -30,8 +30,8 @@ interface SidebarProps {
 export const Sidebar: React.FC<SidebarProps> = ({
   activeView,
   onNavigate,
-  stats = { cablesCount: 84, inUseCount: 19, storageCount: 7 },
-  currentWorkspace = 'AGF Studios',
+  stats = { cablesCount: 0, inUseCount: 0, storageCount: 0 },
+  currentWorkspace = 'Mein Workspace',
   currentUser,
   onLogout,
   isLightMode = false,
@@ -91,7 +91,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     return name.slice(0, 2).toUpperCase();
   };
 
-  const displayName = currentUser?.displayName || currentUser?.username || 'Lennard';
+  const displayName = currentUser?.displayName || currentUser?.username || 'Benutzer';
   const role = currentUser?.role || 'Owner';
   const initials = getInitials(displayName);
 

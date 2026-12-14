@@ -1,20 +1,35 @@
 import React, { useState } from 'react';
 import { Search, X, Check, Plus, Sparkles } from 'lucide-react';
-import { initialConnectors } from '../data/mockData';
 import { ConnectorInfo } from '../types';
 
 interface ConnectorCatalogModalProps {
   isOpen: boolean;
   onClose: () => void;
+  connectors: ConnectorInfo[];
   onSelectConnector: (connectorName: string) => void;
+  onCreateCustomConnector?: (name: string) => Promise<void>;
   title?: string;
   selectedConnector?: string;
 }
 
+const FAMILY_LABELS: Record<string, string> = {
+  all: 'Alle anzeigen',
+  USB: 'USB',
+  VIDEO: 'Display / Video',
+  AUDIO: 'Audio',
+  NETWORKING: 'Netzwerk',
+  POWER: 'Strom',
+  INTERNAL: 'Intern / Daten',
+  SERIAL: 'Seriell',
+  OTHER: 'Sonstige',
+};
+
 export const ConnectorCatalogModal: React.FC<ConnectorCatalogModalProps> = ({
   isOpen,
   onClose,
+  connectors,
   onSelectConnector,
+  onCreateCustomConnector,
   title = 'Anschluss auswählen (Katalog)',
   selectedConnector,
 }) => {
@@ -22,12 +37,16 @@ export const ConnectorCatalogModal: React.FC<ConnectorCatalogModalProps> = ({
   const [customName, setCustomName] = useState('');
   const [showCustomInput, setShowCustomInput] = useState(false);
   const [selectedFamily, setSelectedFamily] = useState<string>('all');
+  const [isSaving, setIsSaving] = useState(false);
 
   if (!isOpen) return null;
 
-  const families = ['all', 'USB', 'Display / Video', 'Audio', 'Netzwerk & Strom', 'Apple'];
+  const availableFamilies = [
+    'all',
+    ...Array.from(new Set(connectors.map((c) => c.family))).sort(),
+  ];
 
-  const filtered = initialConnectors.filter((c) => {
+  const filtered = connectors.filter((c) => {
     const matchesFamily = selectedFamily === 'all' || c.family === selectedFamily;
     const matchesQuery =
       c.name.toLowerCase().includes(query.toLowerCase()) ||
@@ -35,10 +54,21 @@ export const ConnectorCatalogModal: React.FC<ConnectorCatalogModalProps> = ({
     return matchesFamily && matchesQuery;
   });
 
-  const handleAddCustom = () => {
-    if (!customName.trim()) return;
-    onSelectConnector(customName.trim());
-    onClose();
+  const handleAddCustom = async () => {
+    const trimmed = customName.trim();
+    if (!trimmed) return;
+    setIsSaving(true);
+    try {
+      if (onCreateCustomConnector) {
+        await onCreateCustomConnector(trimmed);
+      }
+      onSelectConnector(trimmed);
+      setCustomName('');
+      setShowCustomInput(false);
+      onClose();
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -56,7 +86,7 @@ export const ConnectorCatalogModal: React.FC<ConnectorCatalogModalProps> = ({
               {title}
             </h2>
             <p className="text-xs text-neutral-400 mt-0.5">
-              51 standardisierte Anschlusstypen in 6 Kategorien
+              {connectors.length} Anschlusstypen aus dem Workspace-Katalog
             </p>
           </div>
           <button
@@ -81,7 +111,7 @@ export const ConnectorCatalogModal: React.FC<ConnectorCatalogModalProps> = ({
           </div>
 
           <div className="flex flex-wrap gap-1.5">
-            {families.map((fam) => (
+            {availableFamilies.map((fam) => (
               <button
                 key={fam}
                 onClick={() => setSelectedFamily(fam)}
@@ -91,7 +121,7 @@ export const ConnectorCatalogModal: React.FC<ConnectorCatalogModalProps> = ({
                     : 'bg-neutral-900 text-neutral-400 hover:text-white hover:bg-neutral-800 border border-neutral-800'
                 }`}
               >
-                {fam === 'all' ? 'Alle anzeigen' : fam}
+                {FAMILY_LABELS[fam] || fam}
               </button>
             ))}
           </div>
@@ -104,7 +134,7 @@ export const ConnectorCatalogModal: React.FC<ConnectorCatalogModalProps> = ({
               const isSelected = selectedConnector === conn.name;
               return (
                 <button
-                  key={conn.name}
+                  key={`${conn.family}-${conn.name}`}
                   onClick={() => {
                     onSelectConnector(conn.name);
                     onClose();
@@ -117,7 +147,7 @@ export const ConnectorCatalogModal: React.FC<ConnectorCatalogModalProps> = ({
                 >
                   <div className="flex items-start justify-between">
                     <span className="text-[10px] font-mono uppercase text-neutral-400 group-hover:text-neutral-300">
-                      {conn.family}
+                      {FAMILY_LABELS[conn.family] || conn.family}
                     </span>
                     {isSelected && <Check className="w-3.5 h-3.5 text-[#0057FF]" />}
                   </div>
@@ -138,7 +168,9 @@ export const ConnectorCatalogModal: React.FC<ConnectorCatalogModalProps> = ({
 
           {filtered.length === 0 && (
             <div className="py-12 text-center text-neutral-500 text-sm">
-              Keine Anschlüsse für "{query}" gefunden.
+              {connectors.length === 0
+                ? 'Noch keine Anschlüsse im Katalog geladen.'
+                : `Keine Anschlüsse für "${query}" gefunden.`}
             </div>
           )}
         </div>
@@ -156,10 +188,10 @@ export const ConnectorCatalogModal: React.FC<ConnectorCatalogModalProps> = ({
               />
               <button
                 onClick={handleAddCustom}
-                disabled={!customName.trim()}
+                disabled={!customName.trim() || isSaving}
                 className="px-4 py-1.5 bg-[#0057FF] disabled:opacity-40 text-white text-xs font-semibold rounded-lg"
               >
-                Hinzufügen
+                {isSaving ? 'Speichern...' : 'Hinzufügen'}
               </button>
               <button
                 onClick={() => setShowCustomInput(false)}

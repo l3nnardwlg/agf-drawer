@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Archive,
   Folder,
@@ -6,7 +6,9 @@ import {
   ChevronRight,
   ChevronDown,
   Box,
-  HardDrive
+  HardDrive,
+  Plus,
+  Trash2,
 } from 'lucide-react';
 import { StorageLocation, CableItem } from '../types';
 
@@ -14,7 +16,8 @@ interface StorageViewProps {
   storageLocations: StorageLocation[];
   cables: CableItem[];
   onSelectCable: (cable: CableItem) => void;
-  onAddLocation?: (name: string, type: StorageLocation['type'], parentId?: string) => void;
+  onAddLocation?: (name: string, type: StorageLocation['type'], parentId?: string) => Promise<void> | void;
+  onDeleteLocation?: (id: string) => Promise<void> | void;
   isLightMode?: boolean;
 }
 
@@ -23,6 +26,7 @@ export const StorageView: React.FC<StorageViewProps> = ({
   cables,
   onSelectCable,
   onAddLocation,
+  onDeleteLocation,
   isLightMode = false,
 }) => {
   const [viewType, setViewType] = useState<'cabinet' | 'tree'>('cabinet');
@@ -30,9 +34,33 @@ export const StorageView: React.FC<StorageViewProps> = ({
     storageLocations[0]?.id || ''
   );
   const [selectedDrawerId, setSelectedDrawerId] = useState<string | null>(null);
-  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({
-    [storageLocations[0]?.id || '']: true,
-  });
+  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [newLocName, setNewLocName] = useState('');
+  const [newLocType, setNewLocType] = useState<StorageLocation['type']>('CABINET');
+  const [newLocParentId, setNewLocParentId] = useState<string>('');
+  const [isCreating, setIsCreating] = useState(false);
+
+  useEffect(() => {
+    if (!selectedCabinetId && storageLocations.length > 0) {
+      setSelectedCabinetId(storageLocations[0].id);
+      setExpandedNodes((prev) => ({ ...prev, [storageLocations[0].id]: true }));
+    }
+  }, [storageLocations, selectedCabinetId]);
+
+  const handleCreateLocation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newLocName.trim() || !onAddLocation) return;
+    setIsCreating(true);
+    try {
+      await onAddLocation(newLocName.trim(), newLocType, newLocParentId || undefined);
+      setNewLocName('');
+      setNewLocParentId('');
+      setShowCreateForm(false);
+    } finally {
+      setIsCreating(false);
+    }
+  };
 
   const cabinets = storageLocations.filter(
     (loc) => loc.type === 'CABINET' || loc.type === 'ROOM' || !loc.parentId
@@ -70,7 +98,16 @@ export const StorageView: React.FC<StorageViewProps> = ({
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {onAddLocation && (
+            <button
+              onClick={() => setShowCreateForm((prev) => !prev)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0057FF] hover:bg-blue-600 text-white text-xs font-semibold transition-colors"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Lagerort anlegen</span>
+            </button>
+          )}
           <div
             className={`flex items-center border rounded-xl p-1 transition-colors ${
               isLightMode ? 'bg-neutral-100 border-neutral-300' : 'bg-neutral-900 border-neutral-800'
@@ -108,7 +145,109 @@ export const StorageView: React.FC<StorageViewProps> = ({
         </div>
       </div>
 
-      {viewType === 'cabinet' ? (
+      {showCreateForm && onAddLocation && (
+        <form
+          onSubmit={handleCreateLocation}
+          className={`p-4 rounded-2xl border grid grid-cols-1 sm:grid-cols-4 gap-3 items-end ${
+            isLightMode ? 'bg-white border-neutral-200' : 'bg-neutral-950 border-neutral-800'
+          }`}
+        >
+          <div>
+            <label className="block text-xs font-medium text-neutral-400 mb-1">Name</label>
+            <input
+              type="text"
+              required
+              value={newLocName}
+              onChange={(e) => setNewLocName(e.target.value)}
+              placeholder="z.B. Schrank A oder Schublade 1"
+              className={`w-full px-3 py-2 rounded-lg border text-xs ${
+                isLightMode
+                  ? 'bg-neutral-50 border-neutral-200 text-neutral-900'
+                  : 'bg-neutral-900 border-neutral-800 text-white'
+              }`}
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-neutral-400 mb-1">Typ</label>
+            <select
+              value={newLocType}
+              onChange={(e) => setNewLocType(e.target.value as StorageLocation['type'])}
+              className={`w-full px-3 py-2 rounded-lg border text-xs ${
+                isLightMode
+                  ? 'bg-neutral-50 border-neutral-200 text-neutral-900'
+                  : 'bg-neutral-900 border-neutral-800 text-white'
+              }`}
+            >
+              <option value="ROOM">Raum</option>
+              <option value="CABINET">Schrank</option>
+              <option value="DRAWER">Schublade</option>
+              <option value="COMPARTMENT">Unterfach</option>
+              <option value="SHELF">Regal</option>
+              <option value="BOX">Box</option>
+              <option value="RACK">Rack</option>
+              <option value="OTHER">Sonstiges</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-neutral-400 mb-1">Übergeordneter Ort</label>
+            <select
+              value={newLocParentId}
+              onChange={(e) => setNewLocParentId(e.target.value)}
+              className={`w-full px-3 py-2 rounded-lg border text-xs ${
+                isLightMode
+                  ? 'bg-neutral-50 border-neutral-200 text-neutral-900'
+                  : 'bg-neutral-900 border-neutral-800 text-white'
+              }`}
+            >
+              <option value="">Keiner (Oberste Ebene)</option>
+              {storageLocations.map((loc) => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.name} ({loc.type})
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="submit"
+              disabled={isCreating || !newLocName.trim()}
+              className="flex-1 px-4 py-2 rounded-lg bg-[#0057FF] hover:bg-blue-600 disabled:opacity-50 text-white text-xs font-semibold"
+            >
+              {isCreating ? 'Speichert...' : 'Erstellen'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCreateForm(false)}
+              className="px-3 py-2 rounded-lg border border-neutral-700 text-xs text-neutral-400 hover:text-white"
+            >
+              Abbrechen
+            </button>
+          </div>
+        </form>
+      )}
+
+      {storageLocations.length === 0 ? (
+        <div
+          className={`p-10 rounded-2xl border text-center space-y-3 ${
+            isLightMode ? 'bg-white border-neutral-200' : 'bg-neutral-950 border-neutral-800'
+          }`}
+        >
+          <Archive className="w-8 h-8 mx-auto text-neutral-500" />
+          <p className="text-sm font-semibold">Noch keine Lagerorte angelegt</p>
+          <p className="text-xs text-neutral-400">
+            Lege deinen ersten Raum, Schrank oder deine erste Schublade an, um Kabel und Komponenten zuzuordnen.
+          </p>
+          {onAddLocation && (
+            <button
+              onClick={() => setShowCreateForm(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#0057FF] hover:bg-blue-600 text-white text-xs font-semibold"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Ersten Lagerort anlegen</span>
+            </button>
+          )}
+        </div>
+      ) : viewType === 'cabinet' ? (
         /* Visual Cabinet View */
         <div className="space-y-6">
           {/* Cabinet Selector Tabs */}

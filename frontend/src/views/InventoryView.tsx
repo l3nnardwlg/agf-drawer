@@ -46,7 +46,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
     const rows = filtered
       .map(
         (c) =>
-          `"${c.id}","${c.name}","${c.connector_a}","${c.connector_b}","${c.color || ''}",${c.length_cm || ''},${c.total},${c.stored},${c.inUse},${c.missing},"${c.storageLocationName || ''}"`
+          `"${c.id}","${c.name}","${c.connector_a}","${c.connector_b}","${c.color || ''}",${c.length_cm || ''},${c.total},${c.stored},${c.in_use},${c.missing},"${c.storageLocationName || ''}"`
       )
       .join('\n');
     const blob = new Blob([headers + rows], { type: 'text/csv;charset=utf-8;' });
@@ -185,7 +185,7 @@ export const InventoryView: React.FC<InventoryViewProps> = ({
                   <td className="py-3.5 px-4">
                     <div className="flex items-center gap-2.5">
                       <StatusDot status="stored" count={cable.stored} label="Lager" />
-                      <StatusDot status="in_use" count={cable.inUse} label="In Nutzung" />
+                      <StatusDot status="in_use" count={cable.in_use} label="In Nutzung" />
                       {cable.missing > 0 && (
                         <StatusDot status="missing" count={cable.missing} label="Vermisst" />
                       )}

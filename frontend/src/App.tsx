@@ -1,6 +1,36 @@
-import React, { useState, useEffect } from 'react';
-import { AppRoute, ActiveView, CableItem, CableUnit, StorageLocation, MovementItem, UserSession } from './types';
-import { initialCables, initialStorageLocations, initialMovements } from './data/mockData';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  AppRoute,
+  ActiveView,
+  CableItem,
+  CableUnit,
+  StorageLocation,
+  MovementItem,
+  ConnectorInfo,
+  UserSession,
+} from './types';
+import {
+  ApiError,
+  addUnitToItem,
+  assignUnit,
+  buildUserSessionFromMe,
+  createCable,
+  createCustomConnector,
+  createStorageLocation,
+  deleteStorageLocation,
+  fetchConnectors,
+  fetchInventory,
+  fetchMe,
+  fetchMovements,
+  fetchStorageLocations,
+  logoutSession,
+  returnUnit as returnUnitApi,
+  setActiveWorkspaceId,
+  updateUnitStatus,
+  updateUserPreferences,
+  updateUserProfile,
+  updateWorkspaceDetails,
+} from './api/client';
 
 // Public SaaS Views
 import { LandingPageView } from './views/LandingPageView';
@@ -32,7 +62,6 @@ import { SettingsView } from './views/SettingsView';
 import { DesignSystemView } from './views/DesignSystemView';
 
 export const App: React.FC = () => {
-  // SaaS URL Route State
   const parseCurrentRoute = (): AppRoute => {
     const path = window.location.pathname;
     if (path.startsWith('/dashboard')) return 'dashboard';
@@ -47,32 +76,30 @@ export const App: React.FC = () => {
   };
 
   const [currentRoute, setCurrentRoute] = useState<AppRoute>(parseCurrentRoute);
-  const [currentUser, setCurrentUser] = useState<UserSession | null>(() => {
-    try {
-      const saved = localStorage.getItem('agf_drawer_user');
-      return saved ? JSON.parse(saved) : null;
-    } catch (e) {
-      return null;
-    }
-  });
+  const [currentUser, setCurrentUser] = useState<UserSession | null>(null);
+  const [workspaceId, setWorkspaceId] = useState<string | null>(null);
+  const [workspaceSlug, setWorkspaceSlug] = useState<string | null>(null);
+  const [isCheckingSession, setIsCheckingSession] = useState<boolean>(true);
+  const [isLoadingData, setIsLoadingData] = useState<boolean>(false);
+  const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   // Dashboard Sub-View State
   const [activeView, setActiveView] = useState<ActiveView>('overview');
   const [selectedCable, setSelectedCable] = useState<CableItem | null>(null);
   const [isLightMode, setIsLightMode] = useState<boolean>(() => {
     try {
-      const saved = localStorage.getItem('agf_drawer_theme');
-      return saved === 'light';
-    } catch (e) {
+      return localStorage.getItem('agf_drawer_theme') === 'light';
+    } catch {
       return false;
     }
   });
   const [searchQuery, setSearchQuery] = useState<string>('');
 
-  // Data states
-  const [cables, setCables] = useState<CableItem[]>(initialCables);
-  const [storageLocations, setStorageLocations] = useState<StorageLocation[]>(initialStorageLocations);
-  const [movements, setMovements] = useState<MovementItem[]>(initialMovements);
+  // Real Backend Data States (no mock data)
+  const [cables, setCables] = useState<CableItem[]>([]);
+  const [storageLocations, setStorageLocations] = useState<StorageLocation[]>([]);
+  const [movements, setMovements] = useState<MovementItem[]>([]);
+  const [connectors, setConnectors] = useState<ConnectorInfo[]>([]);
 
   // Modals
   const [isCommandPaletteOpen, setIsCommandPaletteOpen] = useState(false);
@@ -83,7 +110,6 @@ export const App: React.FC = () => {
   const [isCatalogOpen, setIsCatalogOpen] = useState(false);
   const [catalogSide, setCatalogSide] = useState<'A' | 'B'>('A');
 
-  // Handle Route Navigation with Browser History
   const navigateRoute = (route: AppRoute) => {
     setCurrentRoute(route);
     let path = '/';
@@ -113,88 +139,90 @@ export const App: React.FC = () => {
     if (isLightMode) {
       document.documentElement.classList.add('light');
       document.documentElement.classList.remove('dark');
+      try {
+        localStorage.setItem('agf_drawer_theme', 'light');
+      } catch {
+        // ignore storage errors
+      }
     } else {
       document.documentElement.classList.add('dark');
       document.documentElement.classList.remove('light');
+      try {
+        localStorage.setItem('agf_drawer_theme', 'dark');
+      } catch {
+        // ignore storage errors
+      }
     }
-    localStorage.setItem('agf_drawer_theme', isLightMode ? 'light' : 'dark');
   }, [isLightMode]);
 
-  const handleToggleLightMode = (mode?: 'dark' | 'light') => {
-    if (mode) {
-      setIsLightMode(mode === 'light');
-    } else {
-      setIsLightMode((prev) => !prev);
-    }
-  };
-
-  const handleLogout = async () => {
-    try {
-      await fetch('/api/v1/auth/logout', { method: 'POST', credentials: 'include' });
-    } catch (e) {
-      // Ignore network errors
-    }
-    localStorage.removeItem('agf_drawer_user');
-    setCurrentUser(null);
-    navigateRoute('login');
-  };
-
-  // Try fetching from backend API if available
-  useEffect(() => {
-    const fetchBackendData = async () => {
+  const refreshWorkspaceData = useCallback(
+    async (wsId: string, selectedCableId?: string | null) => {
+      setActiveWorkspaceId(wsId);
+      setIsLoadingData(true);
+      setErrorBanner(null);
       try {
-        const meRes = await fetch('/api/v1/me');
-        if (meRes.ok) {
-          const meData = await meRes.json();
-          if (meData.user) {
-            const session: UserSession = {
-              id: meData.user.id,
-              email: meData.user.email,
-              username: meData.user.username,
-              displayName: meData.user.displayName,
-              workspaceName: meData.workspaces?.[0]?.name || 'AGF Studios',
-            };
-            setCurrentUser(session);
-            localStorage.setItem('agf_drawer_user', JSON.stringify(session));
-          }
-        }
+        const [invItems, locs, movs, conns] = await Promise.all([
+          fetchInventory(100),
+          fetchStorageLocations(),
+          fetchMovements(50),
+          fetchConnectors(),
+        ]);
+        setCables(invItems);
+        setStorageLocations(locs);
+        setMovements(movs);
+        setConnectors(conns);
 
-        const res = await fetch('/api/v1/workspaces');
-        if (res.ok) {
-          const wsData = await res.json();
-          if (wsData.workspaces && wsData.workspaces.length > 0) {
-            const wsId = wsData.workspaces[0].id;
-            const itemsRes = await fetch(`/api/v1/workspaces/${wsId}/inventory`);
-            if (itemsRes.ok) {
-              const invData = await itemsRes.json();
-              if (invData.items && invData.items.length > 0) {
-                const mapped: CableItem[] = invData.items.map((item: any) => ({
-                  id: item.id,
-                  name: item.name,
-                  category: item.category || 'Kabel',
-                  connector_a: item.connector_a || item.connectorA || 'USB-C',
-                  connector_b: item.connector_b || item.connectorB || 'USB-A',
-                  color: item.color || 'Schwarz',
-                  length_cm: item.length_cm || item.lengthCm || 100,
-                  total: item.total || item.total_units || 1,
-                  stored: item.stored || item.available_units || 1,
-                  inUse: item.in_use || item.in_use_units || 0,
-                  loaned: item.loaned || 0,
-                  missing: item.missing || 0,
-                  storageLocationName: item.storageLocationName || 'Lager',
-                  units: item.units || [],
-                }));
-                setCables(mapped);
-              }
-            }
-          }
+        if (selectedCableId) {
+          const refreshed = invItems.find((c) => c.id === selectedCableId) || null;
+          setSelectedCable(refreshed);
         }
-      } catch (e) {
-        // Fallback to rich mock data
+      } catch (err: any) {
+        if (err instanceof ApiError && err.status === 401) {
+          setCurrentUser(null);
+          setWorkspaceId(null);
+          setActiveWorkspaceId(null);
+          localStorage.removeItem('agf_drawer_user');
+          return;
+        }
+        setErrorBanner(err?.message || 'Daten konnten nicht vom Backend geladen werden.');
+      } finally {
+        setIsLoadingData(false);
       }
-    };
-    fetchBackendData();
-  }, []);
+    },
+    []
+  );
+
+  const bootstrapSession = useCallback(async () => {
+    setIsCheckingSession(true);
+    try {
+      const me = await fetchMe();
+      const { session, workspaceId: wsId, workspaceSlug: wsSlug } = buildUserSessionFromMe(me);
+      setCurrentUser(session);
+      setWorkspaceId(wsId);
+      setWorkspaceSlug(wsSlug);
+      localStorage.setItem('agf_drawer_user', JSON.stringify(session));
+
+      if (me.preferredTheme === 'light' || me.preferredTheme === 'dark') {
+        setIsLightMode(me.preferredTheme === 'light');
+      }
+
+      if (wsId) {
+        await refreshWorkspaceData(wsId);
+      }
+    } catch {
+      setCurrentUser(null);
+      setWorkspaceId(null);
+      setWorkspaceSlug(null);
+      setActiveWorkspaceId(null);
+      localStorage.removeItem('agf_drawer_user');
+    } finally {
+      setIsCheckingSession(false);
+    }
+  }, [refreshWorkspaceData]);
+
+  useEffect(() => {
+    bootstrapSession();
+  }, [bootstrapSession]);
 
   // Global Keyboard shortcuts
   useEffect(() => {
@@ -208,7 +236,33 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
-  // Handlers
+  const handleToggleLightMode = (mode?: 'dark' | 'light') => {
+    const nextIsLight = mode ? mode === 'light' : !isLightMode;
+    setIsLightMode(nextIsLight);
+    if (currentUser) {
+      updateUserPreferences({ preferredTheme: nextIsLight ? 'light' : 'dark' }).catch(() => {});
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logoutSession();
+    } catch {
+      // ignore network errors on logout
+    }
+    localStorage.removeItem('agf_drawer_user');
+    setCurrentUser(null);
+    setWorkspaceId(null);
+    setWorkspaceSlug(null);
+    setActiveWorkspaceId(null);
+    setCables([]);
+    setStorageLocations([]);
+    setMovements([]);
+    setConnectors([]);
+    setSelectedCable(null);
+    navigateRoute('login');
+  };
+
   const handleSelectCable = (cable: CableItem) => {
     setSelectedCable(cable);
     setActiveView('cable-detail');
@@ -220,226 +274,146 @@ export const App: React.FC = () => {
     setIsReturnModalOpen(true);
   };
 
-  const handleConfirmReturn = (unitId: string, targetLocationId: string, returnNotes?: string) => {
-    const targetLoc = storageLocations.find((l) => l.id === targetLocationId);
-    const locName = targetLoc ? targetLoc.name : 'Lager';
-
-    setCables((prev) =>
-      prev.map((c) => {
-        const hasUnit = c.units?.some((u) => u.id === unitId);
-        if (!hasUnit) return c;
-
-        const updatedUnits = (c.units || []).map((u) =>
-          u.id === unitId
-            ? {
-                ...u,
-                status: 'stored' as const,
-                storageLocationId: targetLocationId,
-                location_name: locName,
-                usageLocation: null,
-                notes: returnNotes || u.notes,
-              }
-            : u
-        );
-
-        return {
-          ...c,
-          stored: c.stored + 1,
-          inUse: Math.max(0, c.inUse - 1),
-          units: updatedUnits,
-        };
-      })
-    );
-
-    if (selectedCable) {
-      setSelectedCable((prev) => {
-        if (!prev) return null;
-        return {
-          ...prev,
-          stored: prev.stored + 1,
-          inUse: Math.max(0, prev.inUse - 1),
-          units: (prev.units || []).map((u) =>
-            u.id === unitId
-              ? {
-                  ...u,
-                  status: 'stored' as const,
-                  storageLocationId: targetLocationId,
-                  location_name: locName,
-                  usageLocation: null,
-                }
-              : u
-          ),
-        };
+  const handleConfirmReturn = async (
+    unitId: string,
+    targetLocationId: string,
+    returnNotes?: string
+  ) => {
+    if (!workspaceId) return;
+    setErrorBanner(null);
+    try {
+      await returnUnitApi({
+        unitId,
+        storageLocationId: targetLocationId,
+        notes: returnNotes || null,
       });
-    }
-
-    const newMovement: MovementItem = {
-      id: 'mov-' + Date.now(),
-      action: 'return',
-      title: `${returnCableName || 'Kabel'} ins Lager zurückgebucht`,
-      item_name: returnCableName,
-      to: locName,
-      user_initials: currentUser?.displayName ? currentUser.displayName.slice(0, 2).toUpperCase() : 'LW',
-      timestamp: 'gerade eben',
-      date_group: 'Heute, 17. Oktober 2026',
-    };
-    setMovements((prev) => [newMovement, ...prev]);
-  };
-
-  const handleUpdateUnitStatus = (unitId: string, newStatus: CableUnit['status'], usageLocation?: string) => {
-    setCables((prev) =>
-      prev.map((c) => {
-        const hasUnit = c.units?.some((u) => u.id === unitId);
-        if (!hasUnit) return c;
-
-        const oldUnit = c.units?.find((u) => u.id === unitId);
-        const oldStatus = oldUnit?.status || 'stored';
-
-        const updatedUnits = (c.units || []).map((u) =>
-          u.id === unitId
-            ? {
-                ...u,
-                status: newStatus,
-                usageLocation: newStatus === 'in_use' ? usageLocation || 'Arbeitsplatz' : null,
-              }
-            : u
-        );
-
-        let storedDiff = 0;
-        let inUseDiff = 0;
-        let missingDiff = 0;
-
-        if (oldStatus === 'stored') storedDiff--;
-        if (oldStatus === 'in_use') inUseDiff--;
-        if (oldStatus === 'missing') missingDiff--;
-
-        if (newStatus === 'stored') storedDiff++;
-        if (newStatus === 'in_use') inUseDiff++;
-        if (newStatus === 'missing') missingDiff++;
-
-        return {
-          ...c,
-          stored: Math.max(0, c.stored + storedDiff),
-          inUse: Math.max(0, c.inUse + inUseDiff),
-          missing: Math.max(0, c.missing + missingDiff),
-          units: updatedUnits,
-        };
-      })
-    );
-
-    if (selectedCable) {
-      setSelectedCable((prev) => {
-        if (!prev) return null;
-        return {
-          ...prev,
-          units: (prev.units || []).map((u) =>
-            u.id === unitId
-              ? {
-                  ...u,
-                  status: newStatus,
-                  usageLocation: newStatus === 'in_use' ? usageLocation || 'Arbeitsplatz' : null,
-                }
-              : u
-          ),
-        };
-      });
+      await refreshWorkspaceData(workspaceId, selectedCable?.id);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Rückgabe konnte nicht gespeichert werden.');
     }
   };
 
-  const handleAddCable = (newCableData: Partial<CableItem>, initialCount: number, locationId?: string) => {
-    const loc = storageLocations.find((l) => l.id === locationId);
-    const locName = loc ? loc.name : 'Hauptlager Schrank A';
-
-    const newUnits: CableUnit[] = Array.from({ length: initialCount }).map((_, i) => ({
-      id: 'unit-' + Date.now() + '-' + i,
-      itemId: 'cable-' + Date.now(),
-      unitIdentifier: `UNIT-${i + 1}`,
-      status: 'stored' as const,
-      storageLocationId: locationId,
-      location_name: locName,
-      updatedAt: new Date().toISOString(),
-    }));
-
-    const newCable: CableItem = {
-      id: 'cable-' + Date.now(),
-      name: newCableData.name || `${newCableData.connector_a} auf ${newCableData.connector_b}`,
-      connector_a: newCableData.connector_a || 'USB-C',
-      connector_b: newCableData.connector_b || 'USB-A',
-      color: newCableData.color || 'Schwarz',
-      length_cm: newCableData.length_cm || 100,
-      manufacturer: newCableData.manufacturer,
-      cable_standard: newCableData.cable_standard,
-      notes: newCableData.notes,
-      total: initialCount,
-      stored: initialCount,
-      inUse: 0,
-      loaned: 0,
-      missing: 0,
-      storageLocationName: locName,
-      units: newUnits,
-      createdAt: new Date().toISOString(),
-    };
-
-    setCables((prev) => [newCable, ...prev]);
-
-    const newMovement: MovementItem = {
-      id: 'mov-' + Date.now(),
-      action: 'create',
-      title: `${newCable.name} (${initialCount}x) neu erfasst`,
-      item_name: newCable.name,
-      to: locName,
-      user_initials: currentUser?.displayName ? currentUser.displayName.slice(0, 2).toUpperCase() : 'LW',
-      timestamp: 'gerade eben',
-      date_group: 'Heute, 17. Oktober 2026',
-    };
-    setMovements((prev) => [newMovement, ...prev]);
-  };
-
-  const handleAddUnitToCable = (cableId: string) => {
-    setCables((prev) =>
-      prev.map((c) => {
-        if (c.id !== cableId) return c;
-        const count = (c.units || []).length + 1;
-        const newUnit: CableUnit = {
-          id: 'unit-' + Date.now(),
-          itemId: c.id,
-          unitIdentifier: `UNIT-${count}`,
-          status: 'stored',
-          location_name: c.storageLocationName || 'Lager',
-          updatedAt: new Date().toISOString(),
-        };
-        const updatedUnits = [...(c.units || []), newUnit];
-        return {
-          ...c,
-          total: c.total + 1,
-          stored: c.stored + 1,
-          units: updatedUnits,
-        };
-      })
-    );
-
-    if (selectedCable && selectedCable.id === cableId) {
-      setSelectedCable((prev) => {
-        if (!prev) return null;
-        const count = (prev.units || []).length + 1;
-        const newUnit: CableUnit = {
-          id: 'unit-' + Date.now(),
-          itemId: prev.id,
-          unitIdentifier: `UNIT-${count}`,
-          status: 'stored',
-          location_name: prev.storageLocationName || 'Lager',
-        };
-        return {
-          ...prev,
-          total: prev.total + 1,
-          stored: prev.stored + 1,
-          units: [...(prev.units || []), newUnit],
-        };
-      });
+  const handleUpdateUnitStatus = async (
+    unitId: string,
+    newStatus: CableUnit['status'],
+    usageLocation?: string
+  ) => {
+    if (!workspaceId) return;
+    setErrorBanner(null);
+    try {
+      if (newStatus === 'in_use') {
+        await assignUnit({
+          unitId,
+          usageLocation: usageLocation || 'Arbeitsplatz',
+        });
+      } else {
+        await updateUnitStatus(unitId, {
+          status: newStatus,
+          usageLocation: null,
+        });
+      }
+      await refreshWorkspaceData(workspaceId, selectedCable?.id);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Status konnte nicht aktualisiert werden.');
     }
   };
 
-  // Compute breadcrumbs
+  const handleAddCable = async (
+    newCableData: Partial<CableItem>,
+    initialCount: number,
+    locationId?: string
+  ) => {
+    if (!workspaceId) return;
+    setErrorBanner(null);
+    try {
+      await createCable({
+        name: newCableData.name || `${newCableData.connector_a} auf ${newCableData.connector_b}`,
+        connectorA: newCableData.connector_a || 'USB-C',
+        connectorB: newCableData.connector_b || 'USB-A',
+        color: newCableData.color || undefined,
+        lengthCm: newCableData.length_cm ?? null,
+        cableStandard: newCableData.cable_standard ?? null,
+        manufacturer: newCableData.manufacturer ?? null,
+        notes: newCableData.notes ?? null,
+        quantity: initialCount,
+        locationId: locationId || null,
+      });
+      await refreshWorkspaceData(workspaceId, selectedCable?.id);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Kabel konnte nicht angelegt werden.');
+    }
+  };
+
+  const handleAddUnitToCable = async (cableId: string) => {
+    if (!workspaceId) return;
+    setErrorBanner(null);
+    try {
+      const cable = cables.find((c) => c.id === cableId);
+      const defaultLocId =
+        cable?.units?.find((u) => u.storageLocationId)?.storageLocationId ||
+        storageLocations[0]?.id ||
+        null;
+      await addUnitToItem(cableId, { storageLocationId: defaultLocId });
+      await refreshWorkspaceData(workspaceId, selectedCable?.id);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Einheit konnte nicht hinzugefügt werden.');
+    }
+  };
+
+  const handleAddLocation = async (
+    name: string,
+    type: StorageLocation['type'],
+    parentId?: string
+  ) => {
+    if (!workspaceId) return;
+    setErrorBanner(null);
+    try {
+      await createStorageLocation({
+        name,
+        type,
+        parentId: parentId || null,
+      });
+      await refreshWorkspaceData(workspaceId, selectedCable?.id);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Lagerort konnte nicht angelegt werden.');
+      throw err;
+    }
+  };
+
+  const handleDeleteLocation = async (id: string) => {
+    if (!workspaceId) return;
+    setErrorBanner(null);
+    try {
+      await deleteStorageLocation(id);
+      await refreshWorkspaceData(workspaceId, selectedCable?.id);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Lagerort konnte nicht gelöscht werden.');
+    }
+  };
+
+  const handleCreateCustomConnector = async (name: string) => {
+    if (!workspaceId) return;
+    setErrorBanner(null);
+    try {
+      const created = await createCustomConnector({ name });
+      setConnectors((prev) => [...prev, created]);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Anschluss konnte nicht erstellt werden.');
+      throw err;
+    }
+  };
+
+  const handleSaveProfile = async (displayName: string) => {
+    await updateUserProfile({ displayName });
+    setCurrentUser((prev) => (prev ? { ...prev, displayName } : prev));
+  };
+
+  const handleSaveWorkspace = async (name: string) => {
+    if (!workspaceId) return;
+    await updateWorkspaceDetails(workspaceId, { name });
+    setCurrentUser((prev) => (prev ? { ...prev, workspaceName: name } : prev));
+  };
+
   const getBreadcrumbs = () => {
     switch (activeView) {
       case 'overview':
@@ -465,7 +439,7 @@ export const App: React.FC = () => {
     }
   };
 
-  // 1. Public Landing Page
+  // Public pages
   if (currentRoute === 'landing') {
     return (
       <LandingPageView
@@ -475,7 +449,6 @@ export const App: React.FC = () => {
     );
   }
 
-  // 2. Public Features Deep-Dive
   if (currentRoute === 'features') {
     return (
       <FeaturesPageView
@@ -485,7 +458,6 @@ export const App: React.FC = () => {
     );
   }
 
-  // 3. Public Pricing Page
   if (currentRoute === 'pricing') {
     return (
       <PricingPageView
@@ -495,7 +467,6 @@ export const App: React.FC = () => {
     );
   }
 
-  // 4. Legal Compliance Pages
   if (currentRoute === 'impressum') {
     return (
       <ImpressumView
@@ -523,35 +494,45 @@ export const App: React.FC = () => {
     );
   }
 
-  // 5. Auth Pages (Login / Register)
   if (currentRoute === 'login' || currentRoute === 'register') {
     return (
       <AuthPageView
         initialMode={currentRoute === 'register' ? 'register' : 'login'}
         onNavigateRoute={navigateRoute}
-        onAuthSuccess={(session) => {
-          setCurrentUser(session);
+        onAuthSuccess={() => {
+          bootstrapSession();
           navigateRoute('dashboard');
         }}
       />
     );
   }
 
-  // 6. Production Route Guard: require authentication for /dashboard
+  if (currentRoute === 'dashboard' && isCheckingSession) {
+    return (
+      <div className="min-h-screen bg-black text-white flex items-center justify-center">
+        <div className="text-center space-y-3">
+          <div className="w-8 h-8 border-2 border-[#0057FF] border-t-transparent rounded-full animate-spin mx-auto" />
+          <p className="text-xs text-neutral-400">Sitzung wird überprüft...</p>
+        </div>
+      </div>
+    );
+  }
+
   if (currentRoute === 'dashboard' && !currentUser) {
     return (
       <AuthPageView
         initialMode="login"
         onNavigateRoute={navigateRoute}
-        onAuthSuccess={(session) => {
-          setCurrentUser(session);
+        onAuthSuccess={() => {
+          bootstrapSession();
           navigateRoute('dashboard');
         }}
       />
     );
   }
 
-  // 7. SaaS Production Dashboard (/dashboard)
+  const inUseCount = cables.reduce((acc, c) => acc + (c.in_use || 0), 0);
+
   return (
     <div className={`min-h-screen flex ${isLightMode ? 'bg-[#F9F9FB] text-neutral-900' : 'bg-black text-white'}`}>
       {/* Desktop Sidebar */}
@@ -564,19 +545,18 @@ export const App: React.FC = () => {
           }}
           stats={{
             cablesCount: cables.reduce((acc, c) => acc + c.total, 0),
-            inUseCount: cables.reduce((acc, c) => acc + c.inUse, 0),
+            inUseCount,
             storageCount: storageLocations.length,
           }}
-          currentWorkspace={currentUser?.workspaceName || 'AGF Studios'}
+          currentWorkspace={currentUser?.workspaceName || 'Mein Workspace'}
           currentUser={currentUser}
-          onLogout={handleLogout}
           isLightMode={isLightMode}
+          onLogout={handleLogout}
         />
       </div>
 
-      {/* Main Workspace Frame */}
+      {/* Main Container */}
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
-        {/* Top Header */}
         <TopHeader
           activeView={activeView}
           breadcrumbs={getBreadcrumbs()}
@@ -590,6 +570,25 @@ export const App: React.FC = () => {
           }}
           onNavigateLanding={() => navigateRoute('landing')}
         />
+
+        {/* Error & Loading Banner */}
+        {errorBanner && (
+          <div className="mx-4 md:mx-8 mt-3 px-4 py-2.5 rounded-xl bg-red-950/70 border border-red-800/80 text-red-200 text-xs flex items-center justify-between gap-3">
+            <span>{errorBanner}</span>
+            <button
+              onClick={() => setErrorBanner(null)}
+              className="text-red-300 hover:text-white font-semibold shrink-0"
+            >
+              Schließen
+            </button>
+          </div>
+        )}
+
+        {isLoadingData && (
+          <div className="h-0.5 w-full bg-neutral-900 overflow-hidden">
+            <div className="h-full w-1/3 bg-[#0057FF] animate-pulse" />
+          </div>
+        )}
 
         {/* View Viewport */}
         <main className="flex-1 overflow-y-auto pb-16 md:pb-6">
@@ -637,6 +636,8 @@ export const App: React.FC = () => {
               storageLocations={storageLocations}
               cables={cables}
               onSelectCable={handleSelectCable}
+              onAddLocation={handleAddLocation}
+              onDeleteLocation={handleDeleteLocation}
               isLightMode={isLightMode}
             />
           )}
@@ -660,25 +661,24 @@ export const App: React.FC = () => {
           )}
 
           {activeView === 'movements' && (
-            <MovementsView
-              movements={movements}
-              isLightMode={isLightMode}
-            />
+            <MovementsView movements={movements} isLightMode={isLightMode} />
           )}
 
           {activeView === 'settings' && (
             <SettingsView
               currentUser={currentUser}
+              workspaceSlug={workspaceSlug}
               isLightMode={isLightMode}
               onToggleLightMode={handleToggleLightMode}
               onLogout={handleLogout}
+              onSaveProfile={handleSaveProfile}
+              onSaveWorkspace={handleSaveWorkspace}
             />
           )}
 
           {activeView === 'design-system' && <DesignSystemView />}
         </main>
 
-        {/* Mobile Bottom Navigation */}
         <MobileNavbar
           activeView={activeView}
           onNavigate={(view) => {
@@ -697,7 +697,7 @@ export const App: React.FC = () => {
         cables={cables}
         storageLocations={storageLocations}
         onSelectCable={handleSelectCable}
-        onSelectStorage={(loc) => {
+        onSelectStorage={() => {
           setActiveView('storage');
         }}
         onNavigate={(view) => setActiveView(view)}
@@ -726,12 +726,14 @@ export const App: React.FC = () => {
         onConfirmReturn={handleConfirmReturn}
       />
 
-      {/* Connector Catalog 51-type modal */}
+      {/* Connector Catalog Modal */}
       <ConnectorCatalogModal
         isOpen={isCatalogOpen}
         onClose={() => setIsCatalogOpen(false)}
-        onSelectConnector={(conn) => {
-          // Can be used to inject into Add modal or search
+        connectors={connectors}
+        onCreateCustomConnector={handleCreateCustomConnector}
+        onSelectConnector={() => {
+          // selected connector handled by catalog trigger
         }}
       />
     </div>

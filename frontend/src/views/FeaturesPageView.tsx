@@ -14,7 +14,17 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { AppRoute } from '../types';
-import { initialConnectors } from '../data/mockData';
+
+const SUPPORTED_CONNECTOR_FAMILIES = [
+  { family: 'USB', name: 'USB-C / USB4 / Thunderbolt', description: 'USB-C, USB-A, USB-B, Micro-USB, Mini-USB, Thunderbolt 3/4' },
+  { family: 'VIDEO', name: 'HDMI / DisplayPort / SDI', description: 'HDMI, Mini/Micro-HDMI, DisplayPort, Mini-DP, DVI, VGA, BNC/SDI' },
+  { family: 'NETWORKING', name: 'Ethernet & Glasfaser', description: 'RJ45, SFP/SFP+, LC/SC Fiber, RJ11' },
+  { family: 'AUDIO', name: 'Studio & Klinke', description: 'XLR, 6.35mm TRS, 3.5mm Klinke, RCA/Cinch, TOSLINK, MIDI' },
+  { family: 'POWER', name: 'Netz- & Gleichstrom', description: 'IEC C13/C14, C7/C8, Schuko, Hohlstecker, XT60, Anderson' },
+  { family: 'INTERNAL', name: 'Board & Elektronik', description: 'JST, Dupont/Pin-Header, SATA, Molex, PCIe, Ribbon/IDC' },
+  { family: 'SERIAL', name: 'Industrie & Steuerung', description: 'DB9/RS-232, RS-485, CAN, DMX512' },
+  { family: 'CUSTOM', name: 'Eigene Anschlüsse', description: 'Beliebige Spezialstecker pro Workspace definierbar' },
+];
 
 interface FeaturesPageViewProps {
   onNavigateRoute: (route: AppRoute) => void;
@@ -159,7 +169,7 @@ export const FeaturesPageView: React.FC<FeaturesPageViewProps> = ({
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-            {initialConnectors.map((c) => (
+            {SUPPORTED_CONNECTOR_FAMILIES.map((c) => (
               <div
                 key={c.name}
                 className="p-3.5 rounded-2xl bg-neutral-950 border border-neutral-800/80 flex flex-col justify-between space-y-2 hover:border-neutral-700 transition-colors"
